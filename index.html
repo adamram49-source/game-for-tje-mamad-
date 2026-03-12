@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>החידון של ניסיון</title>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Varela+Round&display=swap" rel="stylesheet">
+    <style>
+        :root { --primary: #6c5ce7; --secondary: #00b894; --bg: #f0f2f5; --card: #ffffff; }
+        body { font-family: 'Varela Round', sans-serif; background: var(--bg); margin: 0; direction: rtl; min-height: 100vh; display: flex; justify-content: center; align-items: center; }
+        #app { width: 95%; max-width: 500px; background: var(--card); border-radius: 30px; box-shadow: 0 15px 35px rgba(0,0,0,0.1); padding: 25px; position: relative; overflow: hidden; }
+        .screen { display: none; flex-direction: column; animation: fadeIn 0.4s ease; }
+        .active { display: flex; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .btn { background: var(--primary); color: white; border: none; padding: 15px 25px; border-radius: 50px; font-weight: bold; cursor: pointer; margin-top: 15px; font-size: 1.1rem; transition: 0.3s; }
+        .btn:hover { transform: scale(1.05); filter: brightness(1.1); }
+        .cat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 20px; }
+        .cat-card { background: #f8f9fa; border-radius: 20px; padding: 10px; cursor: pointer; border: 3px solid transparent; transition: 0.3s; position: relative; text-align: center; }
+        .cat-card:hover { border-color: var(--primary); }
+        .cat-card img { width: 100%; height: 100px; object-fit: cover; border-radius: 15px; margin-bottom: 8px; background: #eee; }
+        .cat-card.done { opacity: 0.6; pointer-events: none; }
+        .cat-card.done::after { content: "✅"; position: absolute; top: 10px; right: 10px; font-size: 1.5rem; background: white; border-radius: 50%; width: 35px; height: 35px; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+        .ans-btn { border: 2px solid #e0e0e0; padding: 15px; margin: 8px 0; border-radius: 15px; cursor: pointer; font-weight: 500; transition: 0.2s; text-align: center; }
+        .ans-btn:hover { background: #f0edff; border-color: var(--primary); }
+        input { width: 80%; padding: 15px; border-radius: 15px; border: 2px solid #ddd; margin: 20px 0; text-align: center; font-size: 1.1rem; }
+        .score-bar { position: absolute; top: 20px; left: 25px; color: var(--primary); font-weight: bold; }
+        .feedback { position: fixed; inset: 0; background: rgba(255,255,255,0.95); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 100; text-align: center; }
+        .lb-box { max-height: 300px; overflow-y: auto; margin-top: 15px; border: 1px solid #eee; border-radius: 15px; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 12px; border-bottom: 1px solid #eee; text-align: center; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div id="score-val" class="score-bar">ניקוד: 0</div>
+
+        <div id="start" class="screen active">
+            <h1 style="font-size: 2.2rem; color: var(--primary); margin-bottom: 10px; text-align: center;">מזל טוב! 🥳</h1>
+            <h2 id="welcome-text" style="text-align: center;">החידון של ניסיון</h2>
+            <p id="sub-msg" style="text-align: center;">בואו נראה כמה אתם באמת מכירים את ניסיון</p>
+            <button class="btn" id="go-btn" onclick="checkAccess()">קדימה, מתחילים!</button>
+        </div>
+
+        <div id="name" class="screen">
+            <h2 style="text-align: center;">איך קוראים לך?</h2>
+            <div style="display: flex; justify-content: center;">
+                <input type="text" id="uname" placeholder="שם המשתתף...">
+            </div>
+            <button class="btn" onclick="setName()">מתחילים</button>
+        </div>
+
+        <div id="cats" class="screen">
+            <h3>בחר קטגוריה:</h3>
+            <div id="cat-list" class="cat-grid"></div>
+        </div>
+
+        <div id="quiz" class="screen">
+            <h4 id="cat-name-display" style="color: var(--primary); margin: 0;"></h4>
+            <img id="q-cat-img" style="width: 100%; height: 160px; object-fit: cover; border-radius: 20px; margin: 15px 0; display: none;">
+            <h2 id="q-text" style="margin: 10px 0;"></h2>
+            <div id="ans-list" style="display: flex; flex-direction: column;"></div>
+        </div>
+
+        <div id="end" class="screen">
+            <h1 style="color: var(--secondary); text-align: center;">כל הכבוד! 🏆</h1>
+            <h3 style="text-align: center;">טבלת התוצאות:</h3>
+            <div class="lb-box">
+                <table>
+                    <thead><tr><th>מקום</th><th>שם</th><th>ניקוד</th></tr></thead>
+                    <tbody id="lb-body"></tbody>
+                </table>
+            </div>
+            <button class="btn" id="replay-btn" style="display:none;" onclick="location.reload()">שחק שוב</button>
+        </div>
+    </div>
+
+    <div id="feedback" class="feedback">
+        <div id="f-icon" style="font-size: 6rem; margin-bottom: 20px;"></div>
+        <h1 id="f-msg"></h1>
+    </div>
+
+    <script>
+        const config = {
+            apiKey: "AIzaSyAUtBa3ijyYQvsBXJOU5Obul18bTTLCB0s",
+            databaseURL: "https://happy-birthday-game-cdfca-default-rtdb.firebaseio.com"
+        };
+        firebase.initializeApp({ apiKey: config.apiKey, databaseURL: config.databaseURL });
+        const db = firebase.database();
+
+        const data = {
+            cats: [{"id":1,"name":"בראול סטארס","img":"https://www.mikmak.co.il/media/gallery/512/512029/main/512029_t649.jpg"}],
+            questions: {"1":[{"q":"מי הדמות ההתחלתית בבראול סטארס?","a":["שלי","סיריוס","קרואו"],"c":"שלי"},{"q":"כמה דמויות יש בבראול סטארס?","a":["100","101","99"],"c":"100"}]},
+            allowReplay: false
+        };
+
+        let user = { name: "", score: 0, done: [] };
+        let cur = { cat: null, q: 0 };
+
+        function checkAccess() {
+            const status = localStorage.getItem("quiz_done_skibid");
+            if (status === "done" && !data.allowReplay) {
+                showScreen("end");
+                loadLB();
+            } else {
+                showScreen("name");
+            }
+        }
+
+        function showScreen(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+        }
+
+        function setName() {
+            const val = document.getElementById('uname').value.trim();
+            if(!val) return;
+            user.name = val;
+            showScreen("cats");
+            renderCats();
+        }
+
+        function renderCats() {
+            const container = document.getElementById('cat-list');
+            container.innerHTML = "";
+            data.cats.forEach(c => {
+                const isDone = user.done.includes(c.id);
+                const div = document.createElement('div');
+                div.className = "cat-card " + (isDone ? "done" : "");
+                div.innerHTML = (c.img ? '<img src="'+c.img+'">' : '<div style="height:100px; background:#eee; border-radius:15px; margin-bottom:8px;"></div>') + '<b>'+c.name+'</b>';
+                div.onclick = () => !isDone && startCat(c.id);
+                container.appendChild(div);
+            });
+        }
+
+        function startCat(id) {
+            cur.cat = id; cur.q = 0;
+            showQuestion();
+        }
+
+        function showQuestion() {
+            const q = data.questions[cur.cat][cur.q];
+            const catInfo = data.cats.find(c => c.id === cur.cat);
+            document.getElementById('cat-name-display').innerText = catInfo.name;
+            const img = document.getElementById('q-cat-img');
+            if(catInfo.img) { img.src = catInfo.img; img.style.display = 'block'; } else { img.style.display = 'none'; }
+            document.getElementById('q-text').innerText = q.q;
+            const alist = document.getElementById('ans-list');
+            alist.innerHTML = "";
+            [...q.a].sort(() => Math.random() - 0.5).forEach(ans => {
+                const b = document.createElement('div');
+                b.className = "ans-btn";
+                b.innerText = ans;
+                b.onclick = () => check(ans, q.c);
+                alist.appendChild(b);
+            });
+            showScreen("quiz");
+        }
+
+        function check(ans, correct) {
+            const isOk = ans === correct;
+            if(isOk) { user.score += 10; document.getElementById('score-val').innerText = "ניקוד: " + user.score; }
+            const f = document.getElementById('feedback');
+            document.getElementById('f-icon').innerText = isOk ? "🤩" : "😅";
+            document.getElementById('f-msg').innerText = isOk ? "נכון מאוד!" : "אופס, לא נורא...";
+            f.style.display = "flex";
+            setTimeout(() => {
+                f.style.display = "none";
+                cur.q++;
+                if(cur.q >= data.questions[cur.cat].length) {
+                    user.done.push(cur.cat);
+                    if(user.done.length === data.cats.length) finalize();
+                    else { showScreen("cats"); renderCats(); }
+                } else { showQuestion(); }
+            }, 1000);
+        }
+
+        function finalize() {
+            localStorage.setItem("quiz_done_skibid", "done");
+            db.ref("leaderboard_skibid").push({ name: user.name, score: user.score });
+            showScreen("end");
+            if(data.allowReplay) document.getElementById('replay-btn').style.display = "block";
+            loadLB();
+        }
+
+        function loadLB() {
+            db.ref("leaderboard_skibid").on('value', snap => {
+                const vals = snap.val(); if(!vals) return;
+                const sorted = Object.values(vals).sort((a,b) => b.score - a.score);
+                const body = document.getElementById('lb-body');
+                body.innerHTML = "";
+                sorted.forEach((p, i) => {
+                    body.innerHTML += '<tr><td>'+(i+1)+'</td><td>'+p.name+'</td><td>'+p.score+'</td></tr>';
+                });
+            });
+        }
+    </script>
+</body>
+</html>
